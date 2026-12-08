@@ -7,7 +7,6 @@
 {% block meta_description %}{% trans "Lee nuestros artículos sobre ferretería, bulonería industrial y guías técnicas. Contenido especializado para profesionales y emprendedores." %}{% endblock %}
 
 {% block meta %}
-<link rel="canonical" href="{{ canonical_url|default:request.build_absolute_uri }}">
 {# hreflang para SEO internacional #}
 <link rel="alternate" hreflang="es-AR" href="{{ request.scheme }}://{{ request.get_host }}/blog/">
 <link rel="alternate" hreflang="en" href="{{ request.scheme }}://{{ request.get_host }}/en/blog/">

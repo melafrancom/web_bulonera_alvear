@@ -113,6 +113,16 @@ def store(request, category_slug=None, subcategory_slug=None):
         from store.models import FAQ
         faqs = FAQ.objects.filter(is_active=True, subcategory__isnull=True)[:4]
     
+    has_active_filters = bool(
+        min_price
+        or max_price
+        or brand
+        or tags
+        or request.GET.get('category')
+        or (request.GET.get('sort_by') and request.GET.get('sort_by') != 'id')
+    )
+    canonical_page = 1 if has_active_filters else paged_products.number
+
     context = {
         'faqs': faqs,
         'products': paged_products,
@@ -147,7 +157,10 @@ def store(request, category_slug=None, subcategory_slug=None):
             {'name': 'Inicio', 'url': '/'},
             {'name': 'Catálogo', 'url': None}
         ]),
-        'canonical_url': f"{SITE_URL}{request.path}",
+        'robots_noindex': has_active_filters,
+        'canonical_url': ProductService.build_canonical_url(
+            request.path, page_number=canonical_page, request=request
+        ),
     }
     
     return render(request, 'store/store.html', context)
@@ -164,48 +177,61 @@ def products_by_subcategory(request, category_slug, subcategory_slug):
 
 def redirect_legacy_product(request, category_slug, product_slug):
     """
-    Redirige permanentemente URLs legacy a la nueva estructura plana.
-    /store/category/<cat>/product/<slug>/ → /store/p/<slug>/
-    HTTP 301 (Moved Permanently) para mantener SEO.
-    
-    Fase 1 - SEO URL Refactoring
+    Redirige permanentemente URLs legacy en 1 solo salto hacia el slug canónico vigente.
+    /store/category/<cat>/product/<slug>/ -> /store/p/<slug_vigente>/
     """
-    from django.http import HttpResponsePermanentRedirect
-    from django.urls import reverse
-    
-    # Obtener el producto para garantizar que existe antes de redirigir
-    try:
-        single_product = Product.objects.get(slug=product_slug)
-        # Redirigir a la nueva URL plana
-        new_url = reverse('store:product_detail', args=[product_slug])
-        return HttpResponsePermanentRedirect(new_url)
-    except Product.DoesNotExist:
-        # Si el producto no existe, devolver 404
-        return render(request, 'store/404.html', 
-                     {'category_slug': category_slug, 'product_slug': product_slug},
-                     status=404)
+    single_product, _ = ProductService.resolve_product_by_slug_or_code(
+        product_slug, with_detail_relations=False
+    )
+    if single_product:
+        return HttpResponsePermanentRedirect(single_product.get_url())
+    return render(
+        request,
+        'store/404.html',
+        {'category_slug': category_slug, 'product_slug': product_slug},
+        status=404,
+    )
+
+
+def redirect_flat_product(request, product_slug):
+    """
+    Redirige la ruta plana secundaria /p/<slug>/ con HTTP 301 en 1 solo salto
+    hacia la URL canónica /store/p/<slug_vigente>/, o devuelve 404 directo si no existe.
+    """
+    single_product, _ = ProductService.resolve_product_by_slug_or_code(
+        product_slug, with_detail_relations=False
+    )
+    if single_product:
+        return HttpResponsePermanentRedirect(single_product.get_url())
+    return render(
+        request,
+        'store/404.html',
+        {'product_slug': product_slug},
+        status=404,
+    )
 
 
 def product_detail(request, product_slug):
     """
-    Vista de detalle de producto - Nueva estructura plana sin category_slug en URL.
-    
-    Fase 1 - SEO URL Refactoring
-    La categoría se extrae de product.category (FK existente).
+    Vista de detalle de producto - URL canónica plana /store/p/<slug>/.
+    Redirige con 301 en 1 salto si product_slug es un placeholder legacy 'producto-<código>'
+    cuyo producto vigente ya tiene slug curado.
     """
     try:
-        # Obtener producto solo por slug (la categoría viene del FK)
-        single_product = (
-            Product.objects.select_related('category', 'image')
-            .prefetch_related('subcategories', 'related_subcategories')
-            .get(slug=product_slug)
+        single_product, is_canonical_slug = ProductService.resolve_product_by_slug_or_code(
+            product_slug, with_detail_relations=True
         )
-        
         if not single_product:
-            context = {
-                'product_slug': product_slug
-            }
-            return render(request, 'store/404.html', context, status=404)
+            logger.warning(f'Producto no encontrado: {product_slug}')
+            return render(
+                request,
+                'store/404.html',
+                {'product_slug': product_slug},
+                status=404,
+            )
+
+        if not is_canonical_slug:
+            return HttpResponsePermanentRedirect(single_product.get_url())
         
         # Verificar si está en el carrito
         in_cart = CartItem.objects.filter(
@@ -295,19 +321,13 @@ def product_detail(request, product_slug):
             'related_products': related_products,
             'product_faqs': product_faqs,
             'breadcrumb_items': breadcrumb_items,
-            'canonical_url': f"{SITE_URL}{single_product.get_url()}",
+            'canonical_url': ProductService.build_canonical_url(
+                single_product.get_url(), request=request
+            ),
         }
         
         return render(request, 'store/product_detail.html', context)
     
-    except Product.DoesNotExist:
-        logger.warning(f'Producto no encontrado: {product_slug}')
-        return render(
-            request,
-            'store/404.html',
-            {'product_slug': product_slug},
-            status=404
-        )
     except Exception as e:
         logger.error(f'Error en product_detail para producto {product_slug}: {str(e)}')
         return render(
@@ -363,6 +383,8 @@ def search(request):
         'product_count': product_count,
         'keyword': keyword,
         'sort_by': sort_by,
+        'robots_noindex': True,
+        'canonical_url': ProductService.build_canonical_url(request.path, request=request),
     }
 
     return render(request, 'store/store.html', context)
@@ -428,6 +450,16 @@ def offers(request):
     page = request.GET.get('page', 1)
     paged_products, product_count = ProductService.get_paginated_products(sale_products, page=page)
     
+    has_active_filters = bool(
+        request.GET.get('brand')
+        or request.GET.get('min_price')
+        or request.GET.get('max_price')
+        or request.GET.get('tags')
+        or request.GET.get('category')
+        or (request.GET.get('sort_by') and request.GET.get('sort_by') != 'id')
+    )
+    canonical_page = 1 if has_active_filters else paged_products.number
+
     context = {
         'products': paged_products,
         'product_count': product_count,
@@ -436,6 +468,10 @@ def offers(request):
         'brands': brands,
         'is_offers_page': True,
         'title': 'Ofertas',
+        'robots_noindex': has_active_filters,
+        'canonical_url': ProductService.build_canonical_url(
+            request.path, page_number=canonical_page, request=request
+        ),
     }
     
     return render(request, 'store/store.html', context)
@@ -520,6 +556,8 @@ def google_merchant_feed(request):
 __all__ = [
     'store',
     'products_by_subcategory',
+    'redirect_legacy_product',
+    'redirect_flat_product',
     'product_detail',
     'search',
     'submit_review',

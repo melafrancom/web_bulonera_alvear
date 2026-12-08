@@ -97,8 +97,8 @@ class CatalogUser(HttpUser):
         product = random.choice(products)
         slug = product.get("slug", "producto")
         self.client.get(
-            f"/p/{slug}/",
-            name="/p/[product_slug]/"
+            f"/store/p/{slug}/",
+            name="/store/p/[product_slug]/"
         )
 
     @task(5)
@@ -195,8 +195,8 @@ class CartUser(HttpUser):
         product_slug = product.get("slug", "producto")
 
         # Paso 1: Visitar producto
-        product_url = f"/p/{product_slug}/"
-        resp = self.client.get(product_url, name="/p/[product_slug]/ (Pre-cart)")
+        product_url = f"/store/p/{product_slug}/"
+        resp = self.client.get(product_url, name="/store/p/[product_slug]/ (Pre-cart)")
         csrf_token = self._extract_csrf_token(resp.text)
 
         # Paso 2: POST para agregar al carrito

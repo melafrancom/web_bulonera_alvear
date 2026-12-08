@@ -9,7 +9,8 @@
     <meta name="msvalidate.01" content="{{INDEXNOW_API_KEY}}" />
     <title>{% block title %}Bulonera Alvear ❘ Ferretería Industrial y Bulonería en Resistencia, Chaco{% endblock %}</title>
     <meta name="description" content="{% block meta_description %}Ferretería industrial y bulonería en Resistencia, Chaco. Stock real de herramientas manuales, eléctricas, fijaciones y tornillos. ¡Pedí cotización!{% endblock %}">
-    <link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">
+    {% block canonical %}<link rel="canonical" href="{{ canonical_url|default:default_canonical_url }}">{% endblock %}
+    {% block robots %}{% if robots_noindex %}<meta name="robots" content="noindex, follow">{% endif %}{% endblock %}
     
     <!-- Favicons -->
     <link rel="icon" type="image/png" href="{% static 'images/favicon-96x96.png' %}" sizes="96x96" />

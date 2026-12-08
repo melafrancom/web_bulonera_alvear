@@ -151,6 +151,17 @@ class Product(models.Model):
     thread_pitch = models.CharField(max_length=20, blank=True, default='', db_index=True, editable=False)
     thread_normalized = models.CharField(max_length=50, blank=True, default='', db_index=True, editable=False)
     
+    @property
+    def has_real_name(self) -> bool:
+        """
+        Indica si el producto posee un nombre curado real (no placeholder 'Producto <código>'
+        y con más de 10 caracteres).
+        """
+        if not self.name:
+            return False
+        stripped = self.name.strip()
+        return not stripped.lower().startswith('producto ') and len(stripped) > 10
+
     def _should_regenerate_slug(self):
         """
         Detecta si el slug actual es un placeholder basura y el nombre ya fue 
@@ -162,16 +173,73 @@ class Product(models.Model):
         
         Fase 2 - Smart Slug Regeneration
         """
-        name_is_real = (
-            self.name and
-            not self.name.startswith('Producto ') and
-            len(self.name) > 10
-        )
         slug_is_placeholder = (
             self.slug and
             self.slug.startswith('producto-')
         )
-        return name_is_real and slug_is_placeholder
+        return self.has_real_name and slug_is_placeholder
+
+    def _is_placeholder_seo_value(self, value) -> bool:
+        """
+        Detecta si un campo SEO almacenado está vacío o conserva un placeholder
+        automático del código del producto (ej. 'Producto 50100112212').
+
+        # POR QUÉ: Evita sobrescribir metadatos curados manualmente, pero permite
+        # sanar títulos/descripciones congelados tras enriquecer el nombre real.
+        """
+        if value is None:
+            return True
+        stripped = str(value).strip()
+        if not stripped:
+            return True
+        if not self.code:
+            return False
+
+        val_lower = stripped.lower()
+        code_lower = str(self.code).strip().lower()
+        code_slug = slugify(self.code)
+        if f"producto {code_lower}" in val_lower or f"producto, {code_lower}" in val_lower:
+            return True
+        if code_slug and f"producto-{code_slug}" in val_lower:
+            return True
+        return False
+
+    def _build_auto_meta_title(self) -> str:
+        """
+        Construye el meta título SEO dentro de 70 caracteres sin truncar la marca.
+        """
+        brand_suffix = " | Bulonera Alvear"
+        name = (self.name or '').strip()
+        full = f"Comprar {name} en Resistencia{brand_suffix}"
+        if len(full) <= 70:
+            return full
+        medium = f"{name}{brand_suffix}"
+        if len(medium) <= 70:
+            return medium
+        max_name = 70 - len(brand_suffix)
+        return f"{name[:max_name].rstrip(' -|,')}{brand_suffix}"
+
+    def _build_auto_meta_description(self) -> str:
+        """
+        Construye la meta descripción SEO comercial dentro de 160 caracteres.
+        """
+        if self.description:
+            return (
+                Truncator(self.description).chars(100) +
+                " Disponible en Bulonera Alvear, Resistencia, Chaco."
+            )[:160]
+        return (
+            f"Comprá {self.name} en Bulonera Alvear. Stock en Resistencia, Chaco. Envíos a toda Argentina."
+        )[:160]
+
+    def get_seo_title(self) -> str:
+        """
+        Retorna el título HTML final de la ficha evitando duplicar '| Bulonera Alvear'.
+        """
+        title = (self.meta_title or self.name or '').strip()
+        if 'bulonera alvear' in title.lower():
+            return title
+        return f"{title} | Bulonera Alvear"
 
     def _generate_unique_slug(self):
         """
@@ -228,22 +296,19 @@ class Product(models.Model):
         else:
             self.discount_percentage = None
             
-        if not self.meta_title:
-            self.meta_title = f"Comprar {self.name} en Resistencia | Bulonera Alvear"[:70]
+        heal_seo = self.has_real_name
 
-        if not self.meta_description:
-            self.meta_description = (
-                Truncator(self.description).chars(100) +
-                " Disponible en Bulonera Alvear, Resistencia, Chaco."
-                if self.description
-                else f"Comprá {self.name} en Bulonera Alvear. Stock en Resistencia, Chaco. Envíos a toda Argentina."
-            )[:160]
-            
-        if not self.meta_keywords and self.name:
-            self.meta_keywords = ', '.join(self.name.lower().split())
-            
-        # Auto-fill image_alt si está vacío (SEO)
-        if not self.image_alt and self.name:
+        if not self.meta_title or (heal_seo and self._is_placeholder_seo_value(self.meta_title)):
+            self.meta_title = self._build_auto_meta_title()
+
+        if not self.meta_description or (heal_seo and self._is_placeholder_seo_value(self.meta_description)):
+            self.meta_description = self._build_auto_meta_description()
+
+        if (not self.meta_keywords or (heal_seo and self._is_placeholder_seo_value(self.meta_keywords))) and self.name:
+            self.meta_keywords = ', '.join(self.name.lower().split())[:255]
+
+        # Auto-fill image_alt si está vacío o conserva placeholder (SEO)
+        if (not self.image_alt or (heal_seo and self._is_placeholder_seo_value(self.image_alt))) and self.name:
             self.image_alt = self.name[:255]
 
         # Normalizar atributos técnicos indexados cuando cambien o en guardado completo.

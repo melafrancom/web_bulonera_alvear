@@ -62,9 +62,8 @@ urlpatterns = [
     *admin_routes,
     path('', views.home, name='home'),
     
-    # URLs planas para productos (Fase 1 - SEO Refactoring)
-    # Exponer /p/<slug>/ en la raíz para máxima URL flatness
-    path('p/<slug:product_slug>/', store_views.product_detail, name='product_detail_flat'),
+    # Ruta plana legacy/secundaria: redirige 301 en 1 salto hacia /store/p/<slug>/
+    path('p/<slug:product_slug>/', store_views.redirect_flat_product, name='product_detail_flat'),
     
     # Web URLs (Templates HTML)
     path('store/', include(('store.web.urls', 'store'))),

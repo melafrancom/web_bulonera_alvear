@@ -5,7 +5,7 @@
 {% load humanize %}
 {% load l10n %}
 
-{% block title %}{{ single_product.meta_title|default:single_product.name }} | Bulonera Alvear{% endblock %}
+{% block title %}{{ single_product.get_seo_title }}{% endblock %}
 
 {% block meta_description %}{{ single_product.meta_description|default:single_product.description|truncatewords:25 }}{% endblock %}
 
@@ -37,9 +37,6 @@
 {% endblock %}
 
 {% block head_extra %}
-    <!-- Canonical URL -->
-    <link rel="canonical" href="{{ canonical_url|default:request.build_absolute_uri }}">
-
     <!-- LCP Preload (FASE 3.6) -->
     <link rel="preload" as="image" href="{{ single_product.webp_image_url }}" type="image/webp" fetchpriority="high">
     

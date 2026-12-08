@@ -125,6 +125,56 @@ class ProductService:
         except Product.DoesNotExist:
             logger.warning(f"Producto no encontrado: {product_slug}")
             return None
+
+    @staticmethod
+    def resolve_product_by_slug_or_code(
+        product_slug: str,
+        with_detail_relations: bool = False,
+    ) -> Tuple[Optional[Product], bool]:
+        """
+        Resuelve un producto por slug vigente o por slug placeholder legacy 'producto-<código>'.
+
+        # POR QUÉ: Al curar nombres reales se regeneran los slugs y las URLs viejas
+        # 'producto-<código>' empiezan a devolver 404 en Google Search Console.
+        # REGLA: Retorna (product, is_canonical_slug). Solo resuelve por código si el
+        # slug comienza por 'producto-' y existe match único vigente; nunca redirige
+        # códigos inexistentes.
+        """
+        if with_detail_relations:
+            base_qs = Product.objects.select_related('category', 'image').prefetch_related(
+                'subcategories', 'related_subcategories'
+            )
+        else:
+            base_qs = Product.objects.only('id', 'slug', 'code')
+
+        product = base_qs.filter(slug=product_slug).first()
+        if product:
+            return product, True
+
+        if product_slug and product_slug.startswith('producto-'):
+            raw_code = product_slug[len('producto-'):].strip()
+            if raw_code:
+                product = base_qs.filter(code__iexact=raw_code).first()
+                if not product and '.' not in raw_code:
+                    product = base_qs.filter(code__iexact=f"{raw_code}.0").first()
+                if product:
+                    return product, (product.slug == product_slug)
+
+        return None, False
+
+    @staticmethod
+    def build_canonical_url(path: str, page_number: int = 1, request=None) -> str:
+        """
+        Construye una URL canónica única bajo settings.SITE_URL preservando ?page=N
+        solo cuando page_number > 1.
+        """
+        base_url = getattr(settings, 'SITE_URL', '').rstrip('/')
+        if not base_url and request is not None:
+            base_url = f"{request.scheme}://{request.get_host()}"
+        clean_path = path if path.startswith('/') else f"/{path}"
+        if page_number and int(page_number) > 1:
+            return f"{base_url}{clean_path}?page={int(page_number)}"
+        return f"{base_url}{clean_path}"
     
     @staticmethod
     def get_products_by_category(category_slug: str, is_available: bool = True) -> QuerySet:

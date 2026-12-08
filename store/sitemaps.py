@@ -14,7 +14,13 @@ class ProductSitemap(Sitemap):
     protocol = 'https'
 
     def items(self):
-        return Product.objects.filter(is_available=True).select_related('category')
+        return (
+            Product.objects.filter(is_available=True)
+            .exclude(name__istartswith='Producto ')
+            .exclude(slug__startswith='producto-')
+            .select_related('category')
+            .order_by('id')
+        )
 
     def lastmod(self, obj):
         return obj.modified_date
@@ -30,7 +36,7 @@ class CategorySitemap(Sitemap):
     protocol = 'https'
 
     def items(self):
-        return Category.objects.all()
+        return Category.objects.all().order_by('id')
 
     def location(self, obj):
         return obj.get_url()
@@ -44,7 +50,7 @@ class SubCategorySitemap(Sitemap):
 
     def items(self):
         from category.models import SubCategory
-        return SubCategory.objects.all().select_related('category')
+        return SubCategory.objects.all().select_related('category').order_by('id')
 
     def lastmod(self, obj):
         return getattr(obj, 'modified_date', obj.category.modified_date) if hasattr(obj, 'modified_date') else None

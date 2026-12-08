@@ -20,7 +20,13 @@ def contact_view(request):
         {'name': 'Inicio', 'url': '/'},
         {'name': 'Contacto', 'url': None},
     ]
-    canonical_url = request.build_absolute_uri(reverse('contact:contact'))
+    site_url = getattr(settings, 'SITE_URL', '').rstrip('/')
+    contact_path = reverse('contact:contact')
+    canonical_url = (
+        f"{site_url}{contact_path}"
+        if site_url
+        else request.build_absolute_uri(contact_path)
+    )
 
     if request.method == 'POST':
         client_ip = get_client_ip(request)

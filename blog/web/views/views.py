@@ -1,4 +1,5 @@
 """Blog Web Views - Traditional HTML views with i18n support"""
+from django.conf import settings
 from django.views.generic import ListView, DetailView
 from django.http import Http404
 
@@ -22,8 +23,19 @@ class BlogListView(ListView):
         ctx = super().get_context_data(**kwargs)
         lang = BlogService._get_active_lang()
         ctx['tags'] = BlogService.get_all_tags()
-        ctx['active_tag'] = self.request.GET.get('tag', '')
-        ctx['canonical_url'] = self.request.build_absolute_uri(self.request.path)
+        active_tag = self.request.GET.get('tag', '')
+        ctx['active_tag'] = active_tag
+        site_url = getattr(settings, 'SITE_URL', '').rstrip('/')
+        base_canonical = (
+            f"{site_url}{self.request.path}"
+            if site_url
+            else self.request.build_absolute_uri(self.request.path)
+        )
+        page_obj = ctx.get('page_obj')
+        page_num = page_obj.number if page_obj and not active_tag else 1
+        ctx['canonical_url'] = f"{base_canonical}?page={page_num}" if page_num > 1 else base_canonical
+        if active_tag:
+            ctx['robots_noindex'] = True
         ctx['current_lang'] = lang
         
         # Vincular la traducción activa a cada post para renderizado directo en template
@@ -69,11 +81,14 @@ class BlogDetailView(DetailView):
         ctx['related_posts'] = BlogService.get_related_posts(post, limit=3)
         ctx['featured_products'] = BlogService.get_featured_products(post, limit=4)
         
-        # Canonical: URL del idioma actual
-        if translation:
-            ctx['canonical_url'] = self.request.build_absolute_uri(translation.get_absolute_url())
-        else:
-            ctx['canonical_url'] = self.request.build_absolute_uri(post.get_absolute_url())
+        # Canonical: URL única del idioma actual bajo SITE_URL
+        site_url = getattr(settings, 'SITE_URL', '').rstrip('/')
+        target_path = translation.get_absolute_url() if translation else post.get_absolute_url()
+        ctx['canonical_url'] = (
+            f"{site_url}{target_path}"
+            if site_url
+            else self.request.build_absolute_uri(target_path)
+        )
         
         # Todas las traducciones disponibles para hreflang cruzado
         ctx['available_translations'] = post.translations.all()

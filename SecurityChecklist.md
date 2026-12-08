@@ -2,7 +2,7 @@
 type: ops
 domain: infra
 status: active
-updated: 2026-11-22
+updated: 2026-12-05
 summary: "Manual operativo canónico de seguridad AppSec/InfraSec, Docker, MariaDB, Redis, OLS, backups y hardening VPS."
 tags: [obsidian/ops, domain/infra]
 ---
@@ -357,9 +357,9 @@ sudo mysql -u root -p < /var/www/bulonera/web_bulonera_alvear/scripts/fix_mariad
 
 ## 🔐 7. Backups de Base de Datos
 
-Los backups de `buloneraalvearDB` se almacenan en `/var/backups/databases/buloneraalvearDB/`.
+Los backups cifrados de `buloneraalvearDB` y `erp_db` se almacenan en `/var/backups/databases/<DB>/` (`0700`, archivos `0600` solo `root`).
 
-> **NOTA:** Los backups cifrados AES-256 son gestionados por el script del ERP (`~/backup_databases.sh`) que cubre ambas bases. El script de la Web (`scripts/backup_database.sh`) es un complemento rápido sin cifrado para pre-migración.
+> **NOTA:** Los backups diarios cifrados AES-256-CBC + sincronización offsite a Google Drive (`gdrive-backups`) son gestionados de forma centralizada por `/usr/local/bin/backup_databases.sh` (`root:root 0755`, `umask 077`), programado en el `crontab` de `root` (`0 6 * * * /usr/local/bin/backup_databases.sh >> /var/log/backup_databases.log 2>&1`, `03:00 AM` hora Argentina). El script de la Web (`scripts/backup_database.sh`) es un complemento manual rápido sin cifrado para pre-migración.
 
 ### Backup rápido (pre-migración)
 
@@ -367,11 +367,21 @@ Los backups de `buloneraalvearDB` se almacenan en `/var/backups/databases/bulone
 sudo /var/www/bulonera/web_bulonera_alvear/scripts/backup_database.sh
 ```
 
-### Backup cifrado completo (ambas BDs)
+### Backup cifrado completo + sync Google Drive (ambas BDs)
 
 ```bash
-sudo ~/backup_databases.sh
+sudo backup_databases.sh
 ```
+
+### Archivos de la bóveda de backups (`root` únicamente)
+
+| Recurso | Ubicación | Permisos |
+|---|---|---|
+| **Script unificado** | `/usr/local/bin/backup_databases.sh` | `0755` (`root:root`, `umask 077`) |
+| **Clave de cifrado AES-256** | `/root/.backup_vault_key` | `0400` (`root:root`) |
+| **Configuración `rclone`** | `/root/.config/rclone/rclone.conf` | `0600` (`root:root`, remoto `gdrive-backups`) |
+| **Bóveda local** | `/var/backups/databases/<DB>/` | `0700` dir / `0600` archivos `.enc` y `.sha256` |
+| **Log de cron** | `/var/log/backup_databases.log` | `0600` (`root:root`) |
 
 ### Restaurar un backup
 
@@ -382,8 +392,7 @@ sudo /var/www/bulonera/web_bulonera_alvear/scripts/restore_database.sh
 ### Verificar integridad del último backup cifrado
 
 ```bash
-cd /var/backups/databases/buloneraalvearDB/
-sha256sum -c $(ls -t *.sha256 | head -1)
+sudo sh -c 'cd /var/backups/databases/buloneraalvearDB/ && sha256sum -c "$(ls -t *.sha256 | head -1)"'
 # Resultado esperado: OK
 ```
 
@@ -642,6 +651,12 @@ Registro de todas las medidas de hardening aplicadas sobre la infraestructura de
 **Dónde:** [docker-compose.production.yml](docker-compose.production.yml)
 **Por qué:** Previene acceso no autorizado al broker de Celery y la caché.
 
+### SEC-INF-010: Backups Cifrados Offsite en Cron Root y Bóveda Confinada (`umask 077`)
+
+**Qué:** Backups diarios automatizados (`0 6 * * *` UTC = `03:00 AM` ART) en el `crontab` de `root` ejecutando `/usr/local/bin/backup_databases.sh` (`root:root 0755`, `umask 077`) con cifrado AES-256-CBC (`/root/.backup_vault_key` `0400`) y sync `rclone` (`/root/.config/rclone/rclone.conf` `0600`) hacia `gdrive-backups`.
+**Dónde:** `/usr/local/bin/backup_databases.sh`, `/var/backups/databases/` (`0700`/`0600`), `/var/log/backup_databases.log` (`0600`).
+**Por qué:** Evita fallos silenciosos de cron sin privilegios, impide escalación sobre scripts en `/home/` y confina dumps temporales y finales a `0600` solo `root`.
+
 ---
 
 ## 🧰 15. Scripts de Infraestructura (Referencia Rápida)
@@ -651,6 +666,7 @@ Registro de todas las medidas de hardening aplicadas sobre la infraestructura de
 | `deploy.sh` | `scripts/deploy.sh` | `/var/www/bulonera/web_bulonera_alvear/scripts/deploy.sh` | Deploy completo: git pull + build + migrate + collectstatic + restart + verify |
 | `web_status.sh` | `scripts/web_status.sh` | `sudo web_status.sh` | Diagnóstico rápido: Docker, HTTP, Redis, MariaDB, disco, RAM, logs |
 | `health_check.sh` | `scripts/health_check.sh` | `sudo /var/www/bulonera/web_bulonera_alvear/scripts/health_check.sh` | Verificación exhaustiva: Docker, DB, Redis, HTTP, SSL, OLS, disco |
+| `backup_databases.sh` | `/usr/local/bin/backup_databases.sh` | `sudo backup_databases.sh` (cron `root` `0 6 * * *`) | Backup cifrado AES-256 (`umask 077`) de `buloneraalvearDB` + `erp_db` y sync `rclone` a Google Drive |
 | `backup_database.sh` | `scripts/backup_database.sh` | `sudo scripts/backup_database.sh` | Backup rápido comprimido (pre-migración) |
 | `restore_database.sh` | `scripts/restore_database.sh` | `sudo scripts/restore_database.sh` | Restauración interactiva con confirmación |
 | `fix_mariadb_permissions.sql` | `scripts/fix_mariadb_permissions.sql` | `sudo mysql -u root -p < scripts/fix_mariadb_permissions.sql` | Recrear grants idempotente |
@@ -752,17 +768,17 @@ sudo tail -n 20 /var/log/fail2ban.log | grep Ban
 ### Integridad de Datos
 
 ```bash
-# 12. Ejecutar backup
-sudo ~/backup_databases.sh
+# 12. Ejecutar backup cifrado completo (opcional bajo demanda)
+sudo backup_databases.sh
 
 # 13. Verificar integridad del último backup cifrado
-cd /var/backups/databases/buloneraalvearDB/ && sha256sum -c $(ls -t *.sha256 | head -1)
+sudo sh -c 'cd /var/backups/databases/buloneraalvearDB/ && sha256sum -c "$(ls -t *.sha256 | head -1)"'
 
 # 14. Espacio en disco
 df -h /
 
 # 15. Espacio de backups
-du -sh /var/backups/databases/
+sudo du -sh /var/backups/databases/
 
 # 16. Permisos del .env
 stat -c "%a" /var/www/bulonera/web_bulonera_alvear/.env
@@ -772,9 +788,11 @@ stat -c "%a" /var/www/bulonera/web_bulonera_alvear/.env
 stat -c '%u:%g %U:%G' /var/www/shared/media/
 # Esperado: 33:33 www-data:www-data
 
-# 18. Vault key
+# 18. Vault key, rclone.conf y cron root de backups
 sudo stat -c "%a" /root/.backup_vault_key
-# Esperado: 400
+sudo stat -c "%a" /root/.config/rclone/rclone.conf
+sudo crontab -l
+# Esperado: 400 para vault key, 600 para rclone.conf y cron 0 6 * * * /usr/local/bin/backup_databases.sh
 ```
 
 ### Seguridad Web (específico)
@@ -803,4 +821,4 @@ docker exec bulonera_web_production id
 ---
 
 *Este documento debe ser auditado periódicamente y es mantenido por el **Auditor de Producción e Infraestructura**.*
-*Última actualización: Septiembre 2026 — Deploy exitoso con Hardening SEC-INF-001 a SEC-INF-009, usuario no-root www-data, uWSGI optimizado, Redis separado, MariaDB confinado, OLS con Security Headers y CSP.*
+*Última actualización: Diciembre 2026 — Deploy exitoso con Hardening SEC-INF-001 a SEC-INF-010, usuario no-root www-data, uWSGI optimizado, Redis separado, MariaDB confinado, OLS con Security Headers/CSP y backups cifrados offsite en cron root (`0600`).*

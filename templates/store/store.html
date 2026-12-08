@@ -24,11 +24,6 @@
 <meta property="og:type" content="website">
 {% if category.image_url %}<meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ category.image_url }}">{% else %}<meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'images/logo-bulonera-alvear.png' %}">{% endif %}
 
-<!-- Noindex for pagination 2+ (FASE 3.1) -->
-{% if products.number > 1 %}
-<meta name="robots" content="noindex, follow">
-{% endif %}
-
 <!-- Twitter Card Tags -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{% if category %}{{ category.meta_title|default:category.category_name }}{% else %}Catálogo de Productos{% endif %}">
@@ -37,9 +32,6 @@
 {% endblock %}
 
 {% block head_extra %}
-    <!-- Canonical URL -->
-    <link rel="canonical" href="{{ canonical_url|default:request.build_absolute_uri }}">
-
     <!-- Pagination rel tags -->
     {% if products.has_previous %}
     <link rel="prev" href="?{% query_with_page request.GET products.previous_page_number %}">

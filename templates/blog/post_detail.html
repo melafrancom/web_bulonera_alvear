@@ -7,8 +7,6 @@
 {% block meta_description %}{% if translation %}{{ translation.meta_description|default:translation.excerpt|truncatewords:20 }}{% else %}{{ post.meta_description|default:post.excerpt|truncatewords:20 }}{% endif %}{% endblock %}
 
 {% block meta %}
-<link rel="canonical" href="{{ canonical_url|default:request.build_absolute_uri }}">
-
 {# hreflang cruzado para SEO internacional #}
 <link rel="alternate" hreflang="es-AR" href="{{ request.scheme }}://{{ request.get_host }}{{ post.get_absolute_url }}">
 {% for tr in available_translations %}

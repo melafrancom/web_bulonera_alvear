@@ -24,11 +24,19 @@ def meta_settings(request):
         elif hasattr(request, 'session') and getattr(request.session, 'session_key', None):
             ba_external_id = TrackingPayloadService.hash_value(str(request.session.session_key))
 
+    site_url = getattr(settings, 'SITE_URL', '').rstrip('/')
+    default_canonical_url = (
+        f"{site_url}{request.path}"
+        if site_url
+        else f"{request.scheme}://{request.get_host()}{request.path}"
+    )
+
     return {
         'META_PIXEL_ENABLED': getattr(settings, 'META_PIXEL_ENABLED', False),
         'META_PIXEL_ID': getattr(settings, 'META_PIXEL_ID', ''),
         'ba_external_id': ba_external_id,
         'SITE_URL': getattr(settings, 'SITE_URL', ''),
+        'default_canonical_url': default_canonical_url,
         'CURRENCY': getattr(settings, 'CURRENCY', 'USD'),
         'WHATSAPP_NUMBER': getattr(settings, 'WHATSAPP_NUMBER', ''),
         'EMAIL_TO_SEND_MESSAGES': getattr(settings, 'EMAIL_TO_SEND_MESSAGES', ''),
@@ -65,4 +73,4 @@ def business_hours(request):
     from .business_hours import get_business_hours_data
     return {
         'business_hours': get_business_hours_data()
-    }
+    }

@@ -2,7 +2,7 @@
 type: support
 domain: ops
 status: active
-updated: 2026-11-22
+updated: 2026-12-05
 summary: "Scripts operativos de deploy, backups cifrados, health checks, OLS config y verificación de Redis/MariaDB."
 tags: [obsidian/ops, domain/ops]
 ---
@@ -15,7 +15,7 @@ tags: [obsidian/ops, domain/ops]
 >
 > **Documentación Relacionada:**
 > - [`SecurityChecklist.md`](../SecurityChecklist.md) — Manual de Seguridad, Hardening SEC-INF y Operaciones de Producción.
-> - [`DEPLOY_INSTRUCTIONS.md`](../DEPLOY_INSTRUCTIONS.md) — Instrucciones paso a paso del servidor.
+> - `DEPLOY_INSTRUCTIONS.md` (guía local) — Instrucciones paso a paso del servidor.
 > - [`logs/README.md`](../logs/README.md) — Monitoreo de logs generados por estos procesos.
 
 ---
@@ -98,24 +98,21 @@ bash scripts/health_check.sh
 ## 💾 Scripts de Base de Datos
 
 ### backup_database.sh
-**Propósito:** Crear backup comprimido de MariaDB
+**Propósito:** Crear backup rápido comprimido de MariaDB antes de migraciones o cambios críticos (el respaldo diario cifrado AES-256 + Google Drive de ambas bases corre de forma centralizada en `/usr/local/bin/backup_databases.sh`).
 
 **Uso:**
 ```bash
-bash scripts/backup_database.sh
+sudo bash scripts/backup_database.sh
 ```
 
 **Características:**
-- Backup comprimido (.sql.gz)
+- Backup comprimido (`.sql.gz`)
 - Timestamp en nombre de archivo
 - Limpieza automática (mantiene últimos 10)
-- Guardado en `/var/www/bulonera/backups/`
+- Guardado en `/var/backups/databases/buloneraalvearDB/` (requiere `sudo` por permisos `0700 root:root`)
 
 **Cuándo usar:**
-- Antes de migraciones
-- Antes de cambios en modelos
-- Antes de deploy
-- Backup rutinario (cron job)
+- Antes de migraciones o cambios puntuales en modelos (auxiliar manual pre-migración)
 
 ---
 
@@ -235,10 +232,11 @@ bash scripts/verify_redis_dbs.sh
 
 ## 📅 Cron Jobs Recomendados
 
-### Backup Diario
+### Backup Diario Cifrado + Google Drive (`root`)
 ```bash
-# Backup diario a las 3 AM
-0 3 * * * /var/www/bulonera/web/scripts/backup_database.sh >> /var/www/bulonera/logs/backup.log 2>&1
+# Cron activo en root: 06:00 UTC (03:00 AM Argentina)
+# Respalda buloneraalvearDB + erp_db en /var/backups/databases/ (0700/0600) y sincroniza a gdrive-backups
+0 6 * * * /usr/local/bin/backup_databases.sh >> /var/log/backup_databases.log 2>&1
 ```
 
 ### Health Check Cada Hora
@@ -299,5 +297,5 @@ bash scripts/verify_redis_dbs.sh
 
 ---
 
-**Última actualización:** 5 de Abril de 2026  
+**Última actualización:** 5 de Diciembre de 2026  
 **Mantenido por:** Equipo Bulonera Web
