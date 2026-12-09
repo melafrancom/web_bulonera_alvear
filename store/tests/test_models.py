@@ -476,3 +476,85 @@ class TestProductCommercialProperties:
         )
         assert p.has_valid_image is False
 
+
+@pytest.mark.django_db
+class TestProductSeoMetadataHealing:
+    """Tests de saneamiento inteligente de metadatos SEO en Product."""
+
+    def test_product_save_heals_placeholder_metadata_and_preserves_manual(self, category):
+        # Arrange
+        p_auto = Product.objects.create(
+            code='50100112212',
+            name='Producto 50100112212',
+            slug='producto-50100112212',
+            price=1000.0,
+            stock=5,
+            category=category,
+        )
+        assert '50100112212' in p_auto.meta_title
+
+        p_manual = Product.objects.create(
+            code='MAN-001',
+            name='Arnés Manual Original',
+            slug='arnes-manual-original',
+            meta_title='Arnés Certificado IRAM Especial | Bulonera Alvear',
+            meta_description='Descripción redactada manualmente para el catálogo.',
+            price=1000.0,
+            stock=5,
+            category=category,
+        )
+
+        # Act
+        p_auto.name = 'Arnés Anticaída Resc. Frontal WXEHA36A'
+        p_auto.save()
+        p_auto.refresh_from_db()
+
+        p_manual.name = 'Arnés Manual Actualizado V2'
+        p_manual.save()
+        p_manual.refresh_from_db()
+
+        # Assert
+        assert p_auto.has_real_name is True
+        assert p_auto.slug == 'arnes-anticaida-resc-frontal-wxeha36a'
+        assert '50100112212' not in p_auto.meta_title
+        assert 'Arnés Anticaída' in p_auto.meta_title
+        assert p_auto.meta_title.endswith('| Bulonera Alvear')
+        assert len(p_auto.meta_title) <= 70
+        assert '50100112212' not in p_auto.meta_description
+        assert '50100112212' not in p_auto.meta_keywords
+        assert p_auto.image_alt == 'Arnés Anticaída Resc. Frontal WXEHA36A'
+
+        assert p_manual.meta_title == 'Arnés Certificado IRAM Especial | Bulonera Alvear'
+        assert p_manual.meta_description == 'Descripción redactada manualmente para el catálogo.'
+
+    def test_build_auto_meta_title_truncates_name_without_cutting_brand(self, category):
+        # Arrange
+        product = Product.objects.create(
+            code='TTL-001',
+            name='Mecha Acero Rápido HSS 10mm Profesional Extra Larga Serie Industrial',
+            slug='mecha-hss-10mm-profesional-extra-larga',
+            price=1200.0,
+            stock=4,
+            category=category,
+        )
+
+        # Act
+        seo_title = product.get_seo_title()
+
+        # Assert
+        assert len(product.meta_title) <= 70
+        assert product.meta_title.endswith('| Bulonera Alvear')
+        assert seo_title.count('Bulonera Alvear') == 1
+
+    def test_is_placeholder_seo_value_only_matches_empty_or_code_pattern(self, category):
+        # Arrange
+        product = Product(code='0440010021', name='Arandela Plana Zincada 1/4', category=category)
+
+        # Act & Assert
+        assert product._is_placeholder_seo_value('') is True
+        assert product._is_placeholder_seo_value(None) is True
+        assert product._is_placeholder_seo_value('Comprar Producto 0440010021 en Resistencia') is True
+        assert product._is_placeholder_seo_value('producto, 0440010021') is True
+        assert product._is_placeholder_seo_value('producto-0440010021') is True
+        assert product._is_placeholder_seo_value('Arandela Plana Zincada Especial') is False
+

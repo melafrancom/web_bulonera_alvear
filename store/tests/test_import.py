@@ -1555,3 +1555,34 @@ class TestProductExport:
         assert list(prod.related_subcategories.values_list('subcategory_name', flat=True)) == ['Arandelas']
         assert prod.diameter_relation == '1/4'
         assert prod.thread_formats_relation == 'UNC'
+
+    def test_import_from_file_heals_frozen_placeholder_meta_title(self, admin_user):
+        """Test: Reimportar producto con nombre real sanea meta_title placeholder del Excel."""
+        # Arrange
+        cat = Category.objects.create(category_name='Seguridad Industrial', slug='seguridad-industrial')
+        Product.objects.create(
+            code='50100112212',
+            name='Producto 50100112212',
+            slug='producto-50100112212',
+            price=1000.0,
+            stock=3,
+            category=cat,
+        )
+        excel_data = [{
+            'code': '50100112212',
+            'name': 'Arnés Anticaída Resc. Frontal WXEHA36A',
+            'price': '1500.00',
+            'category': cat.category_name,
+            'meta_title': 'Comprar Producto 50100112212 en Resistencia | Bulonera Alvear',
+        }]
+        buf = TestProductImport().create_test_excel(excel_data)
+
+        # Act
+        res = ProductService.import_from_file(buf)
+
+        # Assert
+        assert res.errors == 0
+        updated = Product.objects.get(code='50100112212')
+        assert updated.slug == 'arnes-anticaida-resc-frontal-wxeha36a'
+        assert '50100112212' not in updated.meta_title
+        assert 'Arnés Anticaída' in updated.meta_title

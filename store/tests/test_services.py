@@ -656,3 +656,64 @@ class TestProductImportRegression:
         # Verificar que el sufijo .0 fue eliminado
         assert result[0]['code'] == '100200'
         assert not result[0]['code'].endswith('.0')
+
+
+class TestProductServiceCanonicalPure:
+    """Tests unitarios puros (sin acceso a BD) para construcción de URLs canónicas."""
+
+    def test_build_canonical_url_normalizes_path_and_page(self, settings):
+        # Arrange
+        settings.SITE_URL = 'https://buloneraalvear.online/'
+
+        # Act & Assert
+        assert ProductService.build_canonical_url('store/') == 'https://buloneraalvear.online/store/'
+        assert ProductService.build_canonical_url('/store/', page_number=1) == 'https://buloneraalvear.online/store/'
+        assert ProductService.build_canonical_url('/store/', page_number=2) == 'https://buloneraalvear.online/store/?page=2'
+
+
+@pytest.mark.django_db
+class TestProductServiceSlugResolution:
+    """Tests de resolución de slugs vigentes y placeholders legacy por SKU."""
+
+    def test_resolve_product_by_slug_or_code_resolves_curated_and_legacy(self, category):
+        # Arrange
+        product = Product.objects.create(
+            code='0440010021',
+            name='Arandela Plana Zincada 1/4 x STD',
+            slug='arandela-plana-zincada-14-x-std',
+            price=150.0,
+            stock=10,
+            category=category,
+        )
+        legacy_dot_zero = Product.objects.create(
+            code='777888.0',
+            name='Tuerca Autofrenante M12 Zincada',
+            slug='tuerca-autofrenante-m12-zincada',
+            price=200.0,
+            stock=5,
+            category=category,
+        )
+
+        # Act
+        resolved_curated, is_curated_canonical = ProductService.resolve_product_by_slug_or_code(
+            product.slug, with_detail_relations=True
+        )
+        resolved_legacy, is_legacy_canonical = ProductService.resolve_product_by_slug_or_code(
+            'producto-0440010021'
+        )
+        resolved_dot_zero, is_dot_zero_canonical = ProductService.resolve_product_by_slug_or_code(
+            'producto-777888'
+        )
+        resolved_missing, is_missing_canonical = ProductService.resolve_product_by_slug_or_code(
+            'producto-99999999'
+        )
+
+        # Assert
+        assert resolved_curated == product
+        assert is_curated_canonical is True
+        assert resolved_legacy == product
+        assert is_legacy_canonical is False
+        assert resolved_dot_zero == legacy_dot_zero
+        assert is_dot_zero_canonical is False
+        assert resolved_missing is None
+        assert is_missing_canonical is False

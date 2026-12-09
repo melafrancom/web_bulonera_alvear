@@ -186,3 +186,71 @@ class TestSeoOptimizeSlugsCommand:
 
         # Verificar que el output contiene palabras clave
         assert 'RESULTADO FINAL' in output or 'Actualizados' in output
+
+
+@pytest.mark.django_db
+class TestSeoHealMetadataCommand:
+    """Tests del management command seo_heal_metadata."""
+
+    def test_command_dry_run_and_category_filter_heal_only_placeholders(self, category):
+        # Arrange
+        other_cat = Category.objects.create(category_name='Seguridad', slug='seguridad')
+        p_frozen = Product.objects.create(
+            code='HEAL-001',
+            name='Producto HEAL-001',
+            slug='producto-heal-001',
+            price=500.0,
+            stock=5,
+            category=category,
+        )
+        Product.objects.filter(pk=p_frozen.pk).update(
+            name='Cinta Métrica Acero 5m Curada',
+            slug='cinta-metrica-acero-5m-curada',
+        )
+
+        p_other = Product.objects.create(
+            code='HEAL-003',
+            name='Producto HEAL-003',
+            slug='producto-heal-003',
+            price=600.0,
+            stock=5,
+            category=other_cat,
+        )
+        Product.objects.filter(pk=p_other.pk).update(
+            name='Guante Seguridad Cuero Curado',
+            slug='guante-seguridad-cuero-curado',
+        )
+
+        p_manual = Product.objects.create(
+            code='HEAL-002',
+            name='Casco Seguridad Industrial',
+            slug='casco-seguridad-industrial',
+            meta_title='Casco Certificado Manual | Bulonera Alvear',
+            meta_description='Descripción manual certificada.',
+            price=800.0,
+            stock=5,
+            category=category,
+        )
+
+        # Act 1: Dry-run no modifica
+        out_dry = StringIO()
+        call_command('seo_heal_metadata', '--dry-run', stdout=out_dry)
+        p_frozen.refresh_from_db()
+        assert 'HEAL-001' in p_frozen.meta_title
+        assert 'DRY RUN' in out_dry.getvalue()
+
+        # Act 2: Aplicar filtrado por categoría
+        out_apply = StringIO()
+        call_command('seo_heal_metadata', '--category', category.slug, stdout=out_apply)
+        p_frozen.refresh_from_db()
+        p_other.refresh_from_db()
+        p_manual.refresh_from_db()
+
+        # Assert
+        assert 'HEAL-001' not in p_frozen.meta_title
+        assert 'Cinta Métrica' in p_frozen.meta_title
+        assert 'HEAL-001' not in p_frozen.meta_description
+        assert p_frozen.image_alt == 'Cinta Métrica Acero 5m Curada'
+        assert 'HEAL-003' in p_other.meta_title
+        assert p_manual.meta_title == 'Casco Certificado Manual | Bulonera Alvear'
+        assert p_manual.meta_description == 'Descripción manual certificada.'

@@ -166,3 +166,31 @@ class TestBlogSEO:
         response = client.get(url)
         content = response.content.decode()
         assert 'BlogPosting' in content
+
+    def test_blog_views_emit_single_canonical_under_site_url_and_noindex_on_tag_filter(
+        self, client, settings, blog_post_article, blog_tag
+    ):
+        """Verifica canonical único bajo SITE_URL en blog y noindex, follow en ?tag=."""
+        import re
+
+        # Arrange
+        settings.ALLOWED_HOSTS = ['*']
+        settings.SITE_URL = 'https://buloneraalvear.online'
+
+        # Act
+        resp_list = client.get('/blog/', HTTP_HOST='www.buloneraalvear.online')
+        resp_detail = client.get(blog_post_article.get_absolute_url(), HTTP_HOST='www.buloneraalvear.online')
+        resp_pt_tag = client.get(f'/pt/blog/?tag={blog_tag.slug}', HTTP_HOST='www.buloneraalvear.online')
+
+        # Assert
+        for resp, expected_canonical in (
+            (resp_list, 'https://buloneraalvear.online/blog/'),
+            (resp_detail, f'https://buloneraalvear.online{blog_post_article.get_absolute_url()}'),
+            (resp_pt_tag, 'https://buloneraalvear.online/pt/blog/'),
+        ):
+            assert resp.status_code == 200
+            html_text = resp.content.decode('utf-8')
+            canonicals = re.findall(r'<link\s+rel="canonical"\s+href="([^"]+)"', html_text)
+            assert canonicals == [expected_canonical]
+
+        assert '<meta name="robots" content="noindex, follow">' in resp_pt_tag.content.decode('utf-8')

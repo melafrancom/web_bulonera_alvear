@@ -282,3 +282,186 @@ class TestTemplateSyntaxIntegrity:
             + "\n".join(template_errors)
         )
 
+
+@pytest.mark.django_db
+class TestStoreSeoP0Web:
+    """Tests web de redirecciones 301 en 1 salto, canonical único, robots y sitemap."""
+
+    @pytest.fixture(autouse=True)
+    def _configure_seo_settings(self, settings):
+        settings.ALLOWED_HOSTS = ['*']
+        settings.SITE_URL = 'https://buloneraalvear.online'
+
+    @staticmethod
+    def _extract_single_canonical(html_text: str) -> str:
+        matches = re.findall(r'<link\s+rel="canonical"\s+href="([^"]+)"', html_text)
+        assert len(matches) == 1, f"Se esperaba 1 canonical, se encontraron {len(matches)}: {matches}"
+        return matches[0]
+
+    def test_placeholder_and_flat_product_routes_redirect_301_in_one_hop(self, client, category):
+        # Arrange
+        product = Product.objects.create(
+            code='0440010021',
+            name='Arandela Plana Zincada 1/4 x STD',
+            slug='arandela-plana-zincada-14-x-std',
+            price=150.0,
+            stock=10,
+            category=category,
+        )
+
+        # Act & Assert
+        for legacy_url in (
+            '/store/p/producto-0440010021/',
+            f'/p/{product.slug}/',
+            '/p/producto-0440010021/',
+            f'/store/category/{category.slug}/product/producto-0440010021/',
+        ):
+            response = client.get(legacy_url, follow=False)
+            assert response.status_code == 301
+            assert response['Location'] == product.get_url()
+
+    def test_nonexistent_placeholder_codes_return_404_directly(self, client, category):
+        # Act & Assert
+        for missing_url in (
+            '/store/p/producto-99999999/',
+            '/p/producto-99999999/',
+            '/p/slug-inexistente-p0/',
+            f'/store/category/{category.slug}/product/producto-99999999/',
+        ):
+            response = client.get(missing_url, follow=False)
+            assert response.status_code == 404
+
+    def test_single_canonical_uses_site_url_on_www_requests(self, client, category):
+        # Arrange
+        product = Product.objects.create(
+            code='CAN-001',
+            name='Bulón Hexagonal Canónico 10x50',
+            slug='bulon-hexagonal-canonico-10x50',
+            price=500.0,
+            stock=15,
+            category=category,
+        )
+        urls_expected = [
+            ('/', 'https://buloneraalvear.online/'),
+            ('/store/', 'https://buloneraalvear.online/store/'),
+            (product.get_url(), f'https://buloneraalvear.online{product.get_url()}'),
+            (reverse('contact:contact'), 'https://buloneraalvear.online/contact/'),
+        ]
+
+        # Act & Assert
+        for path, expected_canonical in urls_expected:
+            response = client.get(path, HTTP_HOST='www.buloneraalvear.online')
+            assert response.status_code == 200
+            assert self._extract_single_canonical(response.content.decode('utf-8')) == expected_canonical
+
+    def test_pagination_is_indexable_with_self_canonical_and_filters_are_noindex(self, client, category):
+        # Arrange
+        for i in range(31):
+            Product.objects.create(
+                code=f'PAG-{i:03d}',
+                name=f'Producto Paginación Técnica Número {i:03d}',
+                slug=f'producto-paginacion-tecnica-{i:03d}',
+                price=100.0 + i,
+                stock=5,
+                category=category,
+                is_available=True,
+            )
+
+        # Act
+        resp_p2 = client.get('/store/?page=2')
+        resp_filtered = client.get('/store/?brand=ACME&sort_by=id')
+        resp_offers = client.get('/store/offers/?brand=KRONOS')
+        resp_search = client.get('/store/search/?q=bulon')
+
+        # Assert
+        html_p2 = resp_p2.content.decode('utf-8')
+        assert resp_p2.status_code == 200
+        assert self._extract_single_canonical(html_p2) == 'https://buloneraalvear.online/store/?page=2'
+        assert 'name="robots" content="noindex' not in html_p2
+
+        for resp, expected_canonical in (
+            (resp_filtered, 'https://buloneraalvear.online/store/'),
+            (resp_offers, 'https://buloneraalvear.online/store/offers/'),
+            (resp_search, 'https://buloneraalvear.online/store/search/'),
+        ):
+            assert resp.status_code == 200
+            html_text = resp.content.decode('utf-8')
+            assert self._extract_single_canonical(html_text) == expected_canonical
+            assert '<meta name="robots" content="noindex, follow">' in html_text
+
+    def test_product_detail_title_never_duplicates_brand_suffix(self, client, category):
+        # Arrange
+        product = Product.objects.create(
+            code='TTL-WEB-01',
+            name='Mecha Acero Rápido HSS 10mm Profesional Extra Larga',
+            slug='mecha-hss-10mm-profesional-web',
+            price=1200.0,
+            stock=4,
+            category=category,
+        )
+
+        # Act
+        response = client.get(product.get_url())
+        html_text = response.content.decode('utf-8')
+        title_match = re.search(r'<title>(.*?)</title>', html_text, re.DOTALL)
+
+        # Assert
+        assert response.status_code == 200
+        assert title_match is not None
+        assert title_match.group(1).count('Bulonera Alvear') == 1
+
+    def test_sitemap_excludes_placeholders_and_includes_zero_stock_curated(self, client, category):
+        # Arrange
+        from store.sitemaps import ProductSitemap
+
+        curated_in_stock = Product.objects.create(
+            code='SM-001',
+            name='Bulón Hexagonal Curado En Stock',
+            slug='bulon-hexagonal-curado-en-stock',
+            price=100.0,
+            stock=10,
+            category=category,
+            is_available=True,
+        )
+        curated_zero_stock = Product.objects.create(
+            code='SM-002',
+            name='Bulón Hexagonal Curado Sin Stock',
+            slug='bulon-hexagonal-curado-sin-stock',
+            price=100.0,
+            stock=0,
+            category=category,
+            is_available=True,
+        )
+        placeholder = Product.objects.create(
+            code='SM-003',
+            name='Producto SM-003',
+            slug='producto-sm-003',
+            price=100.0,
+            stock=10,
+            category=category,
+            is_available=True,
+        )
+        placeholder_slug_only = Product.objects.create(
+            code='SM-004',
+            name='Tuerca Hexagonal Real',
+            slug='tuerca-hexagonal-real-sm004',
+            price=100.0,
+            stock=10,
+            category=category,
+            is_available=True,
+        )
+        Product.objects.filter(pk=placeholder_slug_only.pk).update(slug='producto-sm-004')
+
+        # Act
+        items = list(ProductSitemap().items())
+        resp = client.get('/sitemap.xml')
+        xml = resp.content.decode('utf-8')
+
+        # Assert
+        assert [p.id for p in items] == sorted([curated_in_stock.id, curated_zero_stock.id])
+        assert placeholder not in items
+        assert placeholder_slug_only not in items
+        assert resp.status_code == 200
+        assert curated_in_stock.get_url() in xml
+        assert placeholder.get_url() not in xml
+
