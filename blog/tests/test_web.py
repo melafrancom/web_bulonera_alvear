@@ -194,3 +194,24 @@ class TestBlogSEO:
             assert canonicals == [expected_canonical]
 
         assert '<meta name="robots" content="noindex, follow">' in resp_pt_tag.content.decode('utf-8')
+
+    def test_sitemap_includes_blog_posts_and_excludes_noindex_tag_urls(
+        self, client, settings, blog_post_article, blog_tag
+    ):
+        """Verifica que sitemap.xml incluye posts del blog y excluye URLs ?tag= con noindex."""
+        from blog.sitemaps import sitemaps as blog_sitemaps
+
+        # Arrange
+        blog_post_article.tags.add(blog_tag)
+        settings.ALLOWED_HOSTS = ['*']
+        settings.SITE_URL = 'https://buloneraalvear.online'
+        assert 'blog-tags' not in blog_sitemaps
+
+        # Act
+        response = client.get('/sitemap.xml', HTTP_HOST='buloneraalvear.online')
+
+        # Assert
+        assert response.status_code == 200
+        xml = response.content.decode('utf-8')
+        assert blog_post_article.get_absolute_url() in xml
+        assert '?tag=' not in xml

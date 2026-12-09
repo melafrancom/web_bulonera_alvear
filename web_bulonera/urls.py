@@ -37,7 +37,7 @@ sitemaps = {
     'products': ProductSitemap,
     'categories': CategorySitemap,
     'subcategories': SubCategorySitemap,
-    **blog_sitemaps,  # Incluir blog-posts y blog-tags
+    **blog_sitemaps,  # Incluir posts del blog (es/en/pt); ?tag= excluido por noindex
 }
 
 from django.http import JsonResponse

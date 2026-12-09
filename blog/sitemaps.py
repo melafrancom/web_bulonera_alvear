@@ -3,7 +3,7 @@ from django.contrib.sitemaps import Sitemap
 from django.urls import reverse
 from django.utils import timezone
 
-from blog.models import Post, PostTag, PostTranslation
+from blog.models import Post, PostTranslation
 from blog.services import BlogService
 
 
@@ -75,38 +75,11 @@ class BlogPostPortugueseSitemap(Sitemap):
         return item.get_absolute_url()
 
 
-class BlogTagSitemap(Sitemap):
-    """
-    Genera un sitemap XML de todas las páginas de tags.
-    Importante para facilitar indexación de taxonomía.
-    """
-    changefreq = 'daily'
-    priority = 0.6
-    protocol = 'https'
-    
-    def items(self):
-        """Retorna todos los tags con posts publicados."""
-        return BlogService.get_all_tags()
-    
-    def lastmod(self, item: PostTag) -> timezone.datetime:
-        """
-        Retorna la fecha del post más reciente con este tag.
-        Si no hay posts publicados, retorna ahora.
-        """
-        latest_post = item.posts.filter(
-            is_published=True
-        ).order_by('-modified_date').first()
-        return latest_post.modified_date if latest_post else timezone.now()
-    
-    def location(self, item: PostTag) -> str:
-        """Retorna la URL de la página de tag."""
-        return reverse('blog:post_list') + f'?tag={item.slug}'
-
-
 # Registro de sitemaps para pasarlo a Django Sitemap framework
+# POR QUÉ: /blog/?tag=<slug> emite noindex, follow y canonical a /blog/;
+# incluirlo en sitemap.xml genera alertas de URL enviada marcada como noindex en GSC.
 sitemaps = {
     'blog-posts': BlogPostSitemap,
     'blog-posts-en': BlogPostEnglishSitemap,
     'blog-posts-pt': BlogPostPortugueseSitemap,
-    'blog-tags': BlogTagSitemap,
 }
